@@ -10,6 +10,9 @@ public sealed class StatusOverlay(PluginSettings settings) : IDisposable
     public void UpdateSettings(PluginSettings newSettings) => _settings = newSettings;
 
     public const int StatusLayerId = 5;
+
+    /// <summary>Height, in the 720-line overlay space, of the button row the Lua script fades into the same corner; an empty first line this tall keeps the message below it.</summary>
+    private const int ButtonRowClearance = 62;
     private CancellationTokenSource? _hideCts;
 
     public async Task ShowAsync(MpvIpcClient ipc, string message, int durationMs, CancellationToken ct)
@@ -17,7 +20,11 @@ public sealed class StatusOverlay(PluginSettings settings) : IDisposable
         if (!_settings.StatusOverlayEnabled) return;
         TaskHelper.CancelAndDispose(ref _hideCts);
 
-        var ass = $@"{{\an9\fs{(int)(_settings.FontSize * 0.6)}\fn{_settings.FontFamily}\bord2\1c&HFFFFFF&\3c&H000000&}}{message}";
+        var current = _settings;
+        var spacer = current.SettingsButtonEnabled || current.TranscriptionButtonEnabled
+            ? $@"{{\fs{ButtonRowClearance}}}\h\N"
+            : "";
+        var ass = $@"{{\an9}}{spacer}{{\fs{(int)(current.FontSize * 0.6)}\fn{current.FontFamily}\bord2\1c&HFFFFFF&\3c&H000000&}}{message}";
         await ipc.ShowOverlayAsync(StatusLayerId, ass, ct);
 
         _hideCts = new CancellationTokenSource();

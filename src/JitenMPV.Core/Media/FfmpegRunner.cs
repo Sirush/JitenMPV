@@ -29,8 +29,30 @@ public sealed class FfmpegRunner(string ffmpegPath, ILogger logger)
         IEnumerable<string> args, TimeSpan timeout, CancellationToken ct)
         => await ExecuteAsync(args, timeout, captureStdout: true, ct);
 
+    /// <param name="onProgress">Receives the output position in seconds as the encode advances.</param>
+    public async Task<FfmpegResult> RunWithProgressAsync(
+        IEnumerable<string> args, TimeSpan timeout, Action<double> onProgress, CancellationToken ct)
+    {
+        var (result, _) = await ExecuteAsync(
+            [.. args, "-nostats", "-progress", "pipe:1"], timeout, captureStdout: false, ct, onProgress);
+        return result;
+    }
+
+    private static async Task ReadProgressAsync(StreamReader stdout, Action<double> onProgress, CancellationToken ct)
+    {
+        const string positionKey = "out_time_us=";
+        while (await stdout.ReadLineAsync(ct) is { } line)
+        {
+            if (line.StartsWith(positionKey, StringComparison.Ordinal)
+                && long.TryParse(line.AsSpan(positionKey.Length), out var microseconds)
+                && microseconds >= 0)
+                onProgress(microseconds / 1_000_000.0);
+        }
+    }
+
     private async Task<(FfmpegResult, byte[])> ExecuteAsync(
-        IEnumerable<string> args, TimeSpan timeout, bool captureStdout, CancellationToken ct)
+        IEnumerable<string> args, TimeSpan timeout, bool captureStdout, CancellationToken ct,
+        Action<double>? onProgress = null)
     {
         using var proc = new Process();
         proc.StartInfo = new ProcessStartInfo
@@ -58,9 +80,11 @@ public sealed class FfmpegRunner(string ffmpegPath, ILogger logger)
         // Both pipes must drain concurrently and before the exit wait: ffmpeg fills stderr and
         // blocks on the write, so waiting for exit first deadlocks.
         using var stdoutBuffer = new MemoryStream();
-        var stdoutTask = captureStdout
-            ? proc.StandardOutput.BaseStream.CopyToAsync(stdoutBuffer, token)
-            : proc.StandardOutput.BaseStream.CopyToAsync(Stream.Null, token);
+        var stdoutTask = onProgress is not null
+            ? ReadProgressAsync(proc.StandardOutput, onProgress, token)
+            : captureStdout
+                ? proc.StandardOutput.BaseStream.CopyToAsync(stdoutBuffer, token)
+                : proc.StandardOutput.BaseStream.CopyToAsync(Stream.Null, token);
         var stderrTask = proc.StandardError.ReadToEndAsync(token);
 
         try

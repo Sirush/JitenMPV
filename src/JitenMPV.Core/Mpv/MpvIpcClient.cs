@@ -134,6 +134,12 @@ public sealed class MpvIpcClient(string pipePath, ILogger logger) : IAsyncDispos
     public async Task<string?> ScreenshotToFileAsync(string path, string flags, CancellationToken ct)
         => (await SendCommandWithReplyAsync(["screenshot-to-file", path, flags], ct)).Error;
 
+    /// <returns>mpv's error string when the file could not be added, null when it was.</returns>
+    public async Task<string?> SubAddAsync(
+        string path, bool select, string title, string language, CancellationToken ct)
+        => (await SendCommandWithReplyAsync(
+            ["sub-add", path, select ? "select" : "auto", title, language], ct)).Error;
+
     public Task RemoveOverlayAsync(int id, CancellationToken ct)
         => SendNamedCommandAsync(new JsonObject
         {

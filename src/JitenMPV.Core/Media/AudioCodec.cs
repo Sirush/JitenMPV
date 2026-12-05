@@ -88,8 +88,10 @@ public static class FfmpegEncoders
             else
             {
                 _encoders = Parse(System.Text.Encoding.UTF8.GetString(bytes));
-                var audio = AudioCodec.Ladder.Select(c => $"{c.Encoder}={(_encoders.Contains(c.Encoder) ? "yes" : "no")}");
-                logger.LogInformation("ffmpeg audio encoders: {Encoders}", string.Join(", ", audio));
+                var audio = AudioCodec.Ladder.Select(c => c.Encoder);
+                var image = new[] { ImageFormat.WebP.Encoder, ImageFormat.AnimatedWebpEncoder };
+                var listed = audio.Concat(image).Select(e => $"{e}={(_encoders.Contains(e) ? "yes" : "no")}");
+                logger.LogInformation("ffmpeg encoders: {Encoders}", string.Join(", ", listed));
             }
 
             _probedPath = ffmpeg.ExecutablePath;
@@ -125,6 +127,13 @@ public static class FfmpegEncoders
     public static bool IsLatchedMissing(string encoder)
     {
         lock (LatchLock) return LatchedMissing.Contains(encoder);
+    }
+
+    public static async Task<bool> IsAvailableAsync(FfmpegRunner ffmpeg, string encoder, ILogger logger, CancellationToken ct)
+    {
+        if (IsLatchedMissing(encoder)) return false;
+        var encoders = await ListAsync(ffmpeg, logger, ct);
+        return encoders is null || encoders.Contains(encoder);
     }
 
     public static void MarkMissing(string encoder, ILogger logger)

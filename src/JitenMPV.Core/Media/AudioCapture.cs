@@ -117,6 +117,7 @@ public sealed class AudioCapture(
             "-t", FfmpegFilters.Seconds(end - start),
             "-i", timebase.VideoPath,
             "-map", $"0:a:{track}",
+            "-map_chapters", "-1", "-map_metadata", "-1",
             "-vn", "-sn", "-dn",
             "-ac", settings.MediaAudioStereo ? "2" : "1",
             "-ar", OutputSampleRate.ToString(),

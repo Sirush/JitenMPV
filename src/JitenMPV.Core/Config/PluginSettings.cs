@@ -279,6 +279,21 @@ public sealed class PluginSettings
     [JsonPropertyName("keybind_loop_sub")]
     public string KeybindLoopSub { get; set; } = "Ctrl+l";
 
+    /// Always live like the navigation keys, and bound only while the account has Jiten+.
+    [JsonPropertyName("keybind_transcribe")]
+    public string KeybindTranscribe { get; set; } = "Ctrl+t";
+
+    [JsonPropertyName("transcription_button_enabled")]
+    public bool TranscriptionButtonEnabled { get; set; } = true;
+
+    /// Adds a transcript made earlier as a subtitle track when its file is opened again.
+    [JsonPropertyName("transcription_auto_load")]
+    public bool TranscriptionAutoLoad { get; set; } = true;
+
+    /// Also writes the subtitle file into the video's folder, where mpv finds it without the plugin.
+    [JsonPropertyName("transcription_save_beside_video")]
+    public bool TranscriptionSaveBesideVideo { get; set; }
+
     /// Colours subtitle words by pitch class instead of leaving the SRS colour alone.
     [JsonPropertyName("pitch_coloring_enabled")]
     public bool PitchColoringEnabled { get; set; }

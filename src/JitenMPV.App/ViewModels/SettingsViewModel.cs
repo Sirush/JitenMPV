@@ -136,6 +136,7 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private int _mouseZonePercent;
     [ObservableProperty] private bool _settingsButtonEnabled;
     [ObservableProperty] private bool _subtitleNavButtonsEnabled;
+    [ObservableProperty] private bool _transcriptionButtonEnabled;
 
     [ObservableProperty] private string _keybindReviewAgain = "";
     [ObservableProperty] private string _keybindReviewHard = "";
@@ -151,6 +152,10 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _keybindPrevSub = "";
     [ObservableProperty] private string _keybindNextSub = "";
     [ObservableProperty] private string _keybindLoopSub = "";
+    [ObservableProperty] private string _keybindTranscribe = "";
+
+    [ObservableProperty] private bool _transcriptionAutoLoad;
+    [ObservableProperty] private bool _transcriptionSaveBesideVideo;
 
     [ObservableProperty] private bool _mediaCaptureEnabled;
     [ObservableProperty] private bool _mediaCaptureImage;
@@ -683,9 +688,11 @@ public partial class SettingsViewModel : ViewModelBase
         MouseZonePercent = s.MouseZonePercent;
         SettingsButtonEnabled = s.SettingsButtonEnabled;
         SubtitleNavButtonsEnabled = s.SubtitleNavButtonsEnabled;
+        TranscriptionButtonEnabled = s.TranscriptionButtonEnabled;
         KeybindPrevSub = s.KeybindPrevSub;
         KeybindNextSub = s.KeybindNextSub;
         KeybindLoopSub = s.KeybindLoopSub;
+        KeybindTranscribe = s.KeybindTranscribe;
 
         if (s.PopupKeybinds is { } kb)
         {
@@ -746,6 +753,8 @@ public partial class SettingsViewModel : ViewModelBase
         MediaAudioPadTailMs = s.MediaAudioPadTailMs;
         MediaAudioWindowMarginSeconds = s.MediaAudioWindowMarginSeconds;
         MediaSentenceContextLines = s.MediaSentenceContextLines;
+        TranscriptionAutoLoad = s.TranscriptionAutoLoad;
+        TranscriptionSaveBesideVideo = s.TranscriptionSaveBesideVideo;
         FfmpegPath = s.FfmpegPath;
         FfmpegPromptDismissed = s.FfmpegPromptDismissed;
     }
@@ -882,6 +891,10 @@ public partial class SettingsViewModel : ViewModelBase
             KeybindPrevSub = KeybindPrevSub.Trim(),
             KeybindNextSub = KeybindNextSub.Trim(),
             KeybindLoopSub = KeybindLoopSub.Trim(),
+            KeybindTranscribe = KeybindTranscribe.Trim(),
+            TranscriptionButtonEnabled = TranscriptionButtonEnabled,
+            TranscriptionAutoLoad = TranscriptionAutoLoad,
+            TranscriptionSaveBesideVideo = TranscriptionSaveBesideVideo,
             MediaCaptureEnabled = MediaCaptureEnabled,
             MediaCaptureImage = MediaCaptureImage,
             MediaCaptureImageAnimated = MediaCaptureImageAnimated,
@@ -1473,6 +1486,7 @@ public partial class SettingsViewModel : ViewModelBase
                 KeybindPrevSub = defaults.KeybindPrevSub;
                 KeybindNextSub = defaults.KeybindNextSub;
                 KeybindLoopSub = defaults.KeybindLoopSub;
+                KeybindTranscribe = defaults.KeybindTranscribe;
                 break;
             case 6:
                 CacheSize = defaults.CacheSize;
@@ -1488,6 +1502,7 @@ public partial class SettingsViewModel : ViewModelBase
                 MouseZonePercent = defaults.MouseZonePercent;
                 SettingsButtonEnabled = defaults.SettingsButtonEnabled;
                 SubtitleNavButtonsEnabled = defaults.SubtitleNavButtonsEnabled;
+                TranscriptionButtonEnabled = defaults.TranscriptionButtonEnabled;
                 break;
         }
     }

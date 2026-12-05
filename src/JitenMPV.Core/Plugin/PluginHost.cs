@@ -11,6 +11,7 @@ using JitenMPV.Core.Rendering;
 using JitenMPV.Core.Pitch;
 using JitenMPV.Core.Subtitles;
 using JitenMPV.Core.Theming;
+using JitenMPV.Core.Transcription;
 using JitenMPV.Core.Update;
 using Microsoft.Extensions.Logging;
 
@@ -31,6 +32,7 @@ public sealed class PluginHost(
     internal const string OpenSettingsMessage = "jiten-open-settings";
     internal const string ToggleSubtitlesMessage = "jiten-toggle-subtitles";
     internal const string NavigateSubtitleMessage = "jiten-nav-sub";
+    internal const string TranscribeMessage = "jiten-transcribe";
     private const string LuaScriptName = "jiten_mpv";
 
     /// mpv reports the new track before it has finished loading it, and a file change fires several
@@ -42,6 +44,7 @@ public sealed class PluginHost(
 
     private CancellationTokenSource? _currentSubtitleCts;
     private CancellationTokenSource? _preParseCts;
+    private CancellationTokenSource? _transcriptLoadCts;
     private int _subtitleRenderVersion;
     private volatile PluginSettings? _settings;
     private volatile StyleResolver? _styleResolver;
@@ -62,6 +65,7 @@ public sealed class PluginHost(
     private volatile RotationService? _rotationService;
     private volatile JitenPlusService? _plusService;
     private volatile MediaCaptureCoordinator? _mediaCapture;
+    private volatile TranscriptionService? _transcription;
     private volatile bool _wasPausedBeforeSettings;
     private volatile bool _subtitlesVisible = true;
     private readonly SemaphoreSlim _subtitleVisibilityLock = new(1, 1);
@@ -151,6 +155,7 @@ public sealed class PluginHost(
         _miningService?.UpdateSettings(newSettings);
         _rotationService?.UpdateSettings(newSettings);
         _mediaCapture?.UpdateSettings(newSettings);
+        _transcription?.UpdateSettings(newSettings);
 
         bool rendererSwitched =
             previous?.ExperimentalAvaloniaRenderer != newSettings.ExperimentalAvaloniaRenderer;
@@ -201,6 +206,7 @@ public sealed class PluginHost(
                 newSettings.SettingsButtonEnabled ? "1" : "0",
                 newSettings.SubtitleNavButtonsEnabled ? "1" : "0", CancellationToken.None));
             _ = RunSafe(() => SendNavKeysAsync(ipc, newSettings, CancellationToken.None));
+            _ = RunSafe(() => SendTranscriptionStateAsync(ipc, CancellationToken.None));
 
             var raw = _currentSubtitleRaw;
             if (_subtitlesVisible && !string.IsNullOrWhiteSpace(raw))
@@ -522,6 +528,8 @@ public sealed class PluginHost(
         _rotationService = rotationService;
         var autopause = new AutopauseService(settings, logger);
         _autopause = autopause;
+        var transcription = new TranscriptionService(apiClient, plusService, statusOverlay, settings, logger);
+        _transcription = transcription;
 
         await using var ipcClient = new MpvIpcClient(pipePath, logger);
         _ipcClient = ipcClient;
@@ -703,7 +711,13 @@ public sealed class PluginHost(
             {
                 if (name is "sid" or "path")
                     ReloadSubtitleSource(ipcClient, preParser, timeline, ct);
+                if (name == "path")
+                    LoadSavedTranscript(ipcClient, transcription, ct);
             };
+
+            void PushTranscriptionState() => _ = RunSafe(() => SendTranscriptionStateAsync(ipcClient, ct));
+            transcription.RunningChanged += _ => PushTranscriptionState();
+            plusService.StatusChanged += _ => PushTranscriptionState();
 
             ipcClient.ScriptMessageReceived += (name, args) =>
             {
@@ -720,6 +734,10 @@ public sealed class PluginHost(
                 {
                     if (int.TryParse(args[0], out var delta))
                         _ = RunSafe(() => NavigateSubtitleAsync(ipcClient, timeline, delta, ct));
+                }
+                else if (name == TranscribeMessage)
+                {
+                    _ = RunSafe(() => transcription.RequestAsync(ipcClient, ct));
                 }
                 else if (name == "jiten-keybind-action" && args.Length >= 1)
                 {
@@ -792,6 +810,7 @@ public sealed class PluginHost(
                 settings.SubtitleNavButtonsEnabled ? "1" : "0", ct);
 
             await SendNavKeysAsync(ipcClient, settings, ct);
+            await SendTranscriptionStateAsync(ipcClient, ct);
 
             await keybindManager.ConfigureKeybindsAsync(settings, ct);
 
@@ -842,6 +861,7 @@ public sealed class PluginHost(
             statusOverlay.Dispose();
             plusService.Dispose();
             TaskHelper.CancelAndDispose(ref _currentSubtitleCts);
+            TaskHelper.CancelAndDispose(ref _transcriptLoadCts);
             _subtitleVisibilityLock.Dispose();
         }
     }
@@ -956,6 +976,34 @@ public sealed class PluginHost(
             "next_sub", settings.KeybindNextSub, ct);
         await ipc.SendScriptMessageAsync(LuaScriptName, "jiten-set-nav-key",
             "loop_sub", settings.KeybindLoopSub, ct);
+    }
+
+    /// <summary>The key and the button exist only for an account with Jiten+, so both follow the entitlement as well as the settings.</summary>
+    private async Task SendTranscriptionStateAsync(MpvIpcClient ipc, CancellationToken ct)
+    {
+        if (_settings is not { } settings) return;
+
+        var entitled = _plusService?.Current.IsActive == true;
+        await ipc.SendScriptMessageAsync(LuaScriptName, "jiten-set-nav-key",
+            "transcribe", entitled ? settings.KeybindTranscribe : "", ct);
+        await ipc.SendScriptMessageAsync(LuaScriptName, "jiten-set-transcribe",
+            entitled && settings.TranscriptionButtonEnabled ? "1" : "0",
+            _transcription?.IsRunning == true ? "1" : "0", ct);
+    }
+
+    private void LoadSavedTranscript(
+        MpvIpcClient ipc, TranscriptionService transcription, CancellationToken ct)
+    {
+        TaskHelper.CancelAndDispose(ref _transcriptLoadCts);
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _transcriptLoadCts = linked;
+        var token = linked.Token;
+
+        _ = RunSafe(async () =>
+        {
+            await Task.Delay(SubtitleSourceSettleDelay, token);
+            await transcription.OnFileChangedAsync(ipc, token);
+        });
     }
 
     private async Task ToggleSubtitlesAsync(MpvIpcClient ipc, CancellationToken ct)

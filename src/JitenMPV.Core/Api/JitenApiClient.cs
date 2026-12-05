@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using JitenMPV.Core.Api.Models;
 using JitenMPV.Core.Net;
 using Microsoft.Extensions.Logging;
@@ -274,6 +275,101 @@ public sealed class JitenApiClient
         }
     }
 
+    public Task<TranscriptionReply<TranscriptionStartResponse>> StartTranscriptionAsync(
+        TranscriptionStartRequest request, CancellationToken ct)
+        => SendTranscriptionAsync<TranscriptionStartResponse>(
+            (http, token) => http.PostAsJsonAsync("/api/transcriptions", request, JsonOptions, token),
+            "StartTranscription", ct, retryRateLimited: false);
+
+    /// <summary>Safe to repeat: the server replaces the last stored part when its number and offset match.</summary>
+    public async Task<TranscriptionRefusal?> UploadTranscriptionPartAsync(
+        string id, int number, long offset, byte[] buffer, int count, CancellationToken ct)
+    {
+        using var response = await SendWithRetryAsync((http, token) =>
+        {
+            var content = new ByteArrayContent(buffer, 0, count);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            return http.PutAsync($"/api/transcriptions/{id}/parts/{number}?offset={offset}", content, token);
+        }, "UploadTranscriptionPart", ct, useUploadClient: true);
+        return await ReadTranscriptionRefusalAsync(response, ct);
+    }
+
+    public async Task<TranscriptionRefusal?> FinishTranscriptionAsync(string id, long totalBytes, CancellationToken ct)
+    {
+        var request = new TranscriptionFinishRequest { TotalBytes = totalBytes };
+        using var response = await SendWithRetryAsync(
+            (http, token) => http.PostAsJsonAsync($"/api/transcriptions/{id}/finish", request, JsonOptions, token),
+            "FinishTranscription", ct);
+        return await ReadTranscriptionRefusalAsync(response, ct);
+    }
+
+    public Task<TranscriptionReply<TranscriptionItem>> GetTranscriptionAsync(string id, CancellationToken ct)
+        => SendTranscriptionAsync<TranscriptionItem>(
+            (http, token) => http.GetAsync($"/api/transcriptions/{id}", token), "GetTranscription", ct);
+
+    public async Task<TranscriptionLimits?> GetTranscriptionLimitsAsync(CancellationToken ct)
+    {
+        var reply = await SendTranscriptionAsync<TranscriptionListResponse>(
+            (http, token) => http.GetAsync("/api/transcriptions?offset=0", token), "TranscriptionLimits", ct);
+        return reply.Value?.Limits;
+    }
+
+    /// <returns>The subtitle file's text, or null when the server no longer has the transcription.</returns>
+    public async Task<string?> DownloadTranscriptionSrtAsync(string id, CancellationToken ct)
+    {
+        using var response = await SendWithRetryAsync(
+            (http, token) => http.GetAsync($"/api/transcriptions/{id}/download?format=srt", token),
+            "DownloadTranscription", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureSuccessAsync(response, "DownloadTranscription", ct);
+        return await response.Content.ReadAsStringAsync(ct);
+    }
+
+    public async Task DeleteTranscriptionAsync(string id, CancellationToken ct)
+    {
+        using var response = await SendWithRetryAsync(
+            (http, token) => http.DeleteAsync($"/api/transcriptions/{id}", token), "DeleteTranscription", ct);
+    }
+
+    private async Task<TranscriptionReply<T>> SendTranscriptionAsync<T>(
+        Func<HttpClient, CancellationToken, Task<HttpResponseMessage>> send, string label, CancellationToken ct,
+        bool retryRateLimited = true)
+        where T : class
+    {
+        using var response = await SendWithRetryAsync(send, label, ct, retryRateLimited: retryRateLimited);
+        if (!response.IsSuccessStatusCode)
+            return new TranscriptionReply<T>(null, await ReadTranscriptionRefusalAsync(response, ct));
+
+        var value = TryDeserialize<T>(await ReadBodySafeAsync(response, ct));
+        return value is null
+            ? new TranscriptionReply<T>(null, new TranscriptionRefusal("unreadable-response", null, null))
+            : new TranscriptionReply<T>(value, null);
+    }
+
+    private async Task<TranscriptionRefusal?> ReadTranscriptionRefusalAsync(
+        HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode) return null;
+
+        var body = await ReadBodySafeAsync(response, ct);
+        _logger.LogWarning("Transcription call returned {Status}: {Body}", (int)response.StatusCode, body);
+
+        var parsed = TryDeserialize<TranscriptionRefusalBody>(body);
+        var code = !string.IsNullOrEmpty(parsed?.Error)
+            ? parsed.Error
+            : response.StatusCode == HttpStatusCode.NotFound
+                ? TranscriptionRefusalCodes.NotFound
+                : $"http-{(int)response.StatusCode}";
+        return new TranscriptionRefusal(code, parsed?.Message, parsed?.RetryAfterSeconds);
+    }
+
+    private sealed class TranscriptionRefusalBody
+    {
+        [JsonPropertyName("error")] public string? Error { get; set; }
+        [JsonPropertyName("message")] public string? Message { get; set; }
+        [JsonPropertyName("retryAfterSeconds")] public int? RetryAfterSeconds { get; set; }
+    }
+
     private static T? TryDeserialize<T>(string body) where T : class
     {
         if (string.IsNullOrWhiteSpace(body)) return null;
@@ -304,9 +400,10 @@ public sealed class JitenApiClient
 
     /// Retries transient failures (network, 429, 5xx) with jittered exponential backoff. The send
     /// callback must build a fresh request each attempt, since request content cannot be replayed.
+    /// <param name="retryRateLimited">False where a 429 is a usage limit the server counts each time it refuses, not a burst that clears in a second.</param>
     private async Task<HttpResponseMessage> SendWithRetryAsync(
         Func<HttpClient, CancellationToken, Task<HttpResponseMessage>> send,
-        string label, CancellationToken ct, bool useUploadClient = false)
+        string label, CancellationToken ct, bool useUploadClient = false, bool retryRateLimited = true)
     {
         if (IsApiKeyRejected)
             throw new JitenApiKeyRejectedException();
@@ -349,7 +446,9 @@ public sealed class JitenApiClient
                 throw new JitenApiKeyRejectedException();
             }
 
-            if (IsRetryable(response.StatusCode) && attempt < MaxAttempts - 1)
+            var retryable = IsRetryable(response.StatusCode)
+                            && (retryRateLimited || response.StatusCode != HttpStatusCode.TooManyRequests);
+            if (retryable && attempt < MaxAttempts - 1)
             {
                 response.Dispose();
                 await DelayBackoffAsync(attempt, ct);

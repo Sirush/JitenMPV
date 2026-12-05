@@ -20,6 +20,8 @@ public sealed class AnimationCapture(
         MediaTimebase timebase, MediaSubtitleBurn burn, string? subtitleFilter,
         double start, double end, CancellationToken ct)
     {
+        if (!await AnimatedWebpAvailableAsync(ct)) return null;
+
         var plan = AnimationBudget.Solve(end - start, settings);
         var burnIn = burn != MediaSubtitleBurn.None
                      && subtitleFilter is not null
@@ -65,6 +67,8 @@ public sealed class AnimationCapture(
         MediaTimebase timebase, MediaSubtitleBurn burn, string? subtitleFilter,
         double start, double end, CancellationToken ct)
     {
+        if (!await AnimatedWebpAvailableAsync(ct)) return null;
+
         var plan = AnimationBudget.Solve(end - start, settings);
         var burnIn = burn != MediaSubtitleBurn.None
                      && subtitleFilter is not null
@@ -146,7 +150,20 @@ public sealed class AnimationCapture(
             return await EncodeAsync(timebase, plan, subtitleFilter: null, start, ct);
         }
 
+        if (ImageFormat.IsMissingWebpError(result.Stderr))
+        {
+            FfmpegEncoders.MarkMissing(ImageFormat.AnimatedWebpEncoder, logger);
+            return null;
+        }
+
         logger.LogWarning("Animation encode failed (exit {Code}): {Error}", result.ExitCode, result.ErrorTail);
         return null;
+    }
+
+    private async Task<bool> AnimatedWebpAvailableAsync(CancellationToken ct)
+    {
+        if (await FfmpegEncoders.IsAvailableAsync(ffmpeg, ImageFormat.AnimatedWebpEncoder, logger, ct)) return true;
+        logger.LogInformation("ffmpeg has no {Encoder}; the card gets a still instead of an animation", ImageFormat.AnimatedWebpEncoder);
+        return false;
     }
 }

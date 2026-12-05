@@ -186,14 +186,17 @@ local function loop_toggle()
 end
 
 local nav_step
+local transcribe
 
 local nav_actions = {
     prev_sub = function() nav_step(-1) end,
     next_sub = function() nav_step(1) end,
-    loop_sub = loop_toggle
+    loop_sub = loop_toggle,
+    transcribe = function() transcribe() end
 }
 
-local nav_keys = { prev_sub = "Ctrl+LEFT", next_sub = "Ctrl+RIGHT", loop_sub = "Ctrl+l" }
+-- transcribe starts unbound: the plugin sends its key only for an account that can use it.
+local nav_keys = { prev_sub = "Ctrl+LEFT", next_sub = "Ctrl+RIGHT", loop_sub = "Ctrl+l", transcribe = "" }
 
 -- Held so the nav keys can be claimed only while a plugin is connected: bound at script load they
 -- would take Ctrl+LEFT and friends away from an mpv the user never asked JitenMPV to touch.
@@ -235,6 +238,8 @@ local bar = {
     client = nil,
     settings_enabled = true,
     nav_enabled = true,
+    transcribe_enabled = false,
+    transcribing = false,
     has_subs = false,
     overlay = nil,
     geometry = nil,
@@ -256,6 +261,10 @@ function nav_step(delta)
     end
 end
 
+function transcribe()
+    if bar.client then mp.commandv("script-message-to", bar.client, "jiten-transcribe") end
+end
+
 -- Every button requires a connected plugin, identified by the IPC client name it reports. Subtitle
 -- stepping and looping are built from plain mpv commands and would work on their own, but a user
 -- who has not started JitenMPV should get an untouched mpv rather than controls belonging to a
@@ -266,6 +275,13 @@ local buttons = {
         align = 9,
         available = function() return bar.settings_enabled and bar.client ~= nil end,
         action = function() mp.commandv("script-message-to", bar.client, "jiten-open-settings") end
+    },
+    {
+        label = "Transcribe",
+        align = 9,
+        available = function() return bar.transcribe_enabled and bar.client ~= nil end,
+        active = function() return bar.transcribing end,
+        action = nav_actions.transcribe
     },
     {
         label = "« Prev sub",
@@ -370,6 +386,20 @@ local function bar_measure()
         }
 
         edges[b.align] = left and (b.rect.x1 + gap) or (b.rect.x0 - gap)
+    end
+
+    -- Measured bounds follow the glyphs, so a label with a descender comes out taller than one
+    -- without. Buttons in the same row take the row's full extent.
+    local rows = {}
+    for _, b in ipairs(buttons) do
+        local row = rows[b.text_y] or { y0 = b.rect.y0, y1 = b.rect.y1 }
+        row.y0 = math.min(row.y0, b.rect.y0)
+        row.y1 = math.max(row.y1, b.rect.y1)
+        rows[b.text_y] = row
+    end
+    for _, b in ipairs(buttons) do
+        b.rect.y0 = rows[b.text_y].y0
+        b.rect.y1 = rows[b.text_y].y1
     end
 
     bar.geometry = key
@@ -561,6 +591,8 @@ local function set_plugin_client(name)
         hit_bounds = nil
         hit_bounds_supported = false
         popup_click_dismiss = false
+        bar.transcribe_enabled = false
+        bar.transcribing = false
         if was_connected then mp.set_property_bool("sub-visibility", true) end
     end
     set_nav_keys_bound(connected)
@@ -880,6 +912,13 @@ end)
 mp.register_script_message("jiten-set-buttons", function(settings_value, nav_value)
     bar.settings_enabled = settings_value == "1"
     bar.nav_enabled = nav_value == "1"
+    bar_refresh()
+    apply_mouse_area()
+end)
+
+mp.register_script_message("jiten-set-transcribe", function(enabled, running)
+    bar.transcribe_enabled = enabled == "1"
+    bar.transcribing = running == "1"
     bar_refresh()
     apply_mouse_area()
 end)

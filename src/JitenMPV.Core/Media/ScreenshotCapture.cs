@@ -45,9 +45,11 @@ public sealed class ScreenshotCapture(
         var png = await AcquireFrameAsync(request, ipc, ct);
         if (png is null) return null;
 
-        var bytes = ffmpeg is null ? null : await EncodeWebpAsync(png, ct);
-        if (bytes is not null)
-            return new CapturedImage(bytes, "image/webp", "capture.webp", Frames: 1, Duration: 0);
+        if (ffmpeg is not null)
+        {
+            var encoded = await EncodeAsync(png, ct);
+            if (encoded is not null) return encoded;
+        }
 
         var raw = await File.ReadAllBytesAsync(png, ct);
         return raw.Length <= MediaLimits.UploadHardLimitBytes
@@ -207,43 +209,68 @@ public sealed class ScreenshotCapture(
     /// here would compress twice at the same setting and lose detail for nothing. The quota counts
     /// the server's output rather than the upload, so the larger file costs bandwidth only.
     /// </summary>
-    private async Task<byte[]?> EncodeWebpAsync(string pngPath, CancellationToken ct)
+    private async Task<CapturedImage?> EncodeAsync(string pngPath, CancellationToken ct)
     {
-        var bytes = await RunWebpAsync(pngPath, settings.MediaImageQuality, ct);
-        if (bytes is null || bytes.Length <= MediaLimits.UploadHardLimitBytes)
-            return bytes;
+        var quality = settings.MediaImageQuality;
+        var format = await ImageFormat.SelectAsync(ffmpeg!, logger, quality, ct);
 
-        logger.LogInformation("Screenshot was {Size} KB at quality {Quality}; retrying at {Fallback}",
-            bytes.Length / 1024, settings.MediaImageQuality, ServerQuality);
+        var (bytes, usedFormat) = await RunEncodeAsync(pngPath, format, quality, ct);
+        if (bytes is null) return null;
 
-        var smaller = await RunWebpAsync(pngPath, ServerQuality, ct);
-        return smaller is { Length: <= MediaLimits.UploadHardLimitBytes } ? smaller : null;
+        if (bytes.Length > MediaLimits.UploadHardLimitBytes)
+        {
+            logger.LogInformation("Screenshot was {Size} KB at quality {Quality}; retrying at {Fallback}",
+                bytes.Length / 1024, quality, ServerQuality);
+
+            var retryFormat = usedFormat.IsLossless ? ImageFormat.FallbackFor(ServerQuality) : usedFormat;
+            (bytes, usedFormat) = await RunEncodeAsync(pngPath, retryFormat, ServerQuality, ct);
+            if (bytes is not { Length: <= MediaLimits.UploadHardLimitBytes }) return null;
+        }
+
+        return new CapturedImage(bytes, usedFormat.ContentType, $"capture.{usedFormat.Extension}", Frames: 1, Duration: 0);
     }
 
-    private async Task<byte[]?> RunWebpAsync(string pngPath, int quality, CancellationToken ct)
+    private async Task<(byte[]? Bytes, ImageFormat Format)> RunEncodeAsync(
+        string pngPath, ImageFormat format, int quality, CancellationToken ct)
     {
-        var output = temp.PathFor($"image-{Guid.NewGuid():N}.webp");
+        var output = temp.PathFor($"image-{Guid.NewGuid():N}.{format.Extension}");
         var args = new List<string>
         {
             "-i", pngPath,
             "-vf", FfmpegFilters.Scale(settings.MediaImageMaxEdge),
-            "-c:v", "libwebp"
+            "-c:v", format.Encoder
         };
 
-        // libwebp's own -quality 100 is still lossy, so the top of the range is mapped to the
-        // lossless mode that actually keeps the server's re-encode the only lossy step.
-        if (quality >= 100)
-            args.AddRange(["-lossless", "1"]);
-        else
-            args.AddRange(["-lossless", "0", "-quality", quality.ToString(), "-preset", "picture"]);
+        if (format == ImageFormat.WebP)
+        {
+            if (quality >= 100)
+                args.AddRange(["-lossless", "1"]);
+            else
+                args.AddRange(["-lossless", "0", "-quality", quality.ToString(), "-preset", "picture"]);
 
-        args.AddRange(["-compression_level", "6", "-an", "-sn", "-dn", output]);
+            args.AddRange(["-compression_level", "6"]);
+        }
+        else if (format == ImageFormat.Jpeg)
+        {
+            args.AddRange(["-q:v", JpegQscale(quality).ToString(), "-pix_fmt", "yuvj444p"]);
+        }
+
+        args.AddRange(["-an", "-sn", "-dn", output]);
 
         var result = await ffmpeg!.RunAsync(args, Timeout, ct);
         if (result.Succeeded && File.Exists(output))
-            return await File.ReadAllBytesAsync(output, ct);
+            return (await File.ReadAllBytesAsync(output, ct), format);
 
-        logger.LogWarning("WebP encode failed (exit {Code}): {Error}", result.ExitCode, result.ErrorTail);
-        return null;
+        if (format == ImageFormat.WebP && ImageFormat.IsMissingWebpError(result.Stderr))
+        {
+            FfmpegEncoders.MarkMissing(ImageFormat.WebP.Encoder, logger);
+            return await RunEncodeAsync(pngPath, ImageFormat.FallbackFor(quality), quality, ct);
+        }
+
+        logger.LogWarning("{Format} encode failed (exit {Code}): {Error}", format.Label, result.ExitCode, result.ErrorTail);
+        return (null, format);
     }
+
+    /// mjpeg takes a 2 (best) to 31 qscale rather than a percentage; 82 lands near qscale 7.
+    private static int JpegQscale(int quality) => Math.Clamp((int)Math.Round(31 - quality * 0.29), 2, 31);
 }

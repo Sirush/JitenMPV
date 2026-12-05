@@ -21,6 +21,7 @@ Subtitles are parsed as they play, each word coloured by its state in your Jiten
 - Dictionary popup on hover, with furigana, pitch accent and frequency
 - **One-click mining** to a word list with the subtitle as example sentence
 - Media mining: screenshot, audio clip, animated clip, sentence context (requires [Jiten+ subscription](https://jiten.moe/jiten-plus))
+- Transcription: turns the audio of a file into a Japanese subtitle track, for videos that have none (requires [Jiten+ subscription](https://jiten.moe/jiten-plus))
 - **i+1 detection** and **frequency marking**
 - **Blur words** depending on their status to help you rely on subtitles less
 - Tons of settings for a customised experience
@@ -29,7 +30,7 @@ Subtitles are parsed as they play, each word coloured by its state in your Jiten
 
 - [mpv](https://mpv.io/)
 - A [Jiten](https://jiten.moe) account and API key
-- ffmpeg, for audio and clip mining. JitenMPV can download it for you.
+- ffmpeg, for audio and clip mining and for transcription. JitenMPV can download it for you.
 - Windows, Linux or macOS. Linux supports Plasma Wayland and X11/XWayland.
 
 On Plasma with window-management protocol v18 or newer, JitenMPV and mpv use native Wayland with accurate popup placement in every setup. JitenMPV follows mpv's reported GPU context and probes the compositor protocols directly so no specific configuration is required.
@@ -149,7 +150,7 @@ Use `linux-x64`, `osx-x64` or `osx-arm64` in place of `win-x64`. This produces o
 
 Press `Ctrl+J` during playback to open the settings window, and paste your API key from the bottom of the [Jiten settings page](https://jiten.moe/settings).
 
-If ffmpeg is missing, the same screen offers a one-click download. Without it, subtitle colouring and screenshots still work, but audio and clip mining do not.
+If ffmpeg is missing, the same screen offers a one-click download. Without it, subtitle colouring and screenshots still work, but audio and clip mining and transcription do not.
 
 ## Usage
 
@@ -157,6 +158,7 @@ If ffmpeg is missing, the same screen offers a one-click download. Without it, s
 - `F10` starts JitenMPV, or restarts it if it stopped
 - mpv's subtitle visibility key (`v` by default) hides or shows JitenMPV's coloured subtitles
 - Hover a word for its dictionary entry, click to interact
+- `Ctrl+T`, or the Transcribe button in the top-right corner, sends the audio of the current file to Jiten and loads the transcript as a subtitle track (Jiten+ only). The transcript is saved, so opening the file again loads it without sending anything.
 
 JitenMPV starts automatically when a file is opened. Turn that off under Settings > Advanced if you would rather start it with `F10` only.
 

@@ -754,7 +754,7 @@
 
             <Border Background="#2a1a1a" BorderBrush="#7f1d1d" BorderThickness="1" CornerRadius="8"
                     Padding="12" IsVisible="{Binding JitenPlusLocked}">
-              <TextBlock Text="Jiten+ required. Adding screenshots and audio to your cards needs Jiten+. The free trial is enough."
+              <TextBlock Text="Jiten+ required. Card screenshots, card audio, and transcription need Jiten+. The free trial is enough."
                          Foreground="#fca5a5" FontSize="13" TextWrapping="Wrap" />
             </Border>
 
@@ -832,6 +832,26 @@
                                    IsChecked="{Binding MediaOverwritePrompt, Converter={StaticResource ParseEquals}, ConverterParameter=Never}" />
                     </StackPanel>
                   </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Background="#18181b" BorderBrush="#3f3f46" BorderThickness="1"
+                      CornerRadius="8" Padding="16">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="Transcribe audio into subtitles (Jiten+)" FontSize="15" FontWeight="Medium"
+                             Foreground="#ffffff" />
+                  <TextBlock Text="Send the track audio to the Jiten servers to be transcribed as subtitles. You can start it at any time from the Transcribe button on the video or with the keybind you set up. AI transcriptions can contain mistakes."
+                             FontSize="12" Foreground="#71717a" TextWrapping="Wrap" />
+
+                  <CheckBox Content="Load saved transcripts automatically"
+                            IsChecked="{Binding TranscriptionAutoLoad}" Margin="0,4,0,0" />
+                  <TextBlock Text="Adds the transcript as a subtitle track when a transcribed file is opened again."
+                             FontSize="11" Foreground="#71717a" TextWrapping="Wrap" Margin="24,0,0,0" />
+
+                  <CheckBox Content="Save the subtitle file next to the video"
+                            IsChecked="{Binding TranscriptionSaveBesideVideo}" />
+                  <TextBlock Text="Transcripts are always saved in the JitenMPV folder."
+                             FontSize="11" Foreground="#71717a" TextWrapping="Wrap" Margin="24,0,0,0" />
                 </StackPanel>
               </Border>
 
@@ -1160,7 +1180,7 @@
                 <TextBlock Text="SUBTITLE NAVIGATION" Classes="section-header" />
                 <TextBlock Text="Always active, unlike the popup keybinds above. A key already bound in input.conf keeps its own meaning."
                            FontSize="11" Foreground="#71717a" TextWrapping="Wrap" />
-                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+                <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
                   <TextBlock Text="Previous subtitle" VerticalAlignment="Center" Foreground="#a1a1aa" />
                   <TextBox Grid.Column="1" Text="{Binding KeybindPrevSub}"
                            PlaceholderText="unbound" MaxWidth="200" HorizontalAlignment="Left" />
@@ -1171,6 +1191,10 @@
 
                   <TextBlock Grid.Row="2" Text="Loop subtitle" VerticalAlignment="Center" Foreground="#a1a1aa" />
                   <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding KeybindLoopSub}"
+                           PlaceholderText="unbound" MaxWidth="200" HorizontalAlignment="Left" />
+
+                  <TextBlock Grid.Row="3" Text="Transcribe audio" VerticalAlignment="Center" Foreground="#a1a1aa" />
+                  <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding KeybindTranscribe}"
                            PlaceholderText="unbound" MaxWidth="200" HorizontalAlignment="Left" />
                 </Grid>
               </StackPanel>
@@ -1231,6 +1255,11 @@
               <CheckBox Content="Show previous/next subtitle buttons" IsChecked="{Binding SubtitleNavButtonsEnabled}"
                         Margin="0,8,0,0" />
               <TextBlock Text="Buttons in the bottom corners that jump to the previous or next subtitle line"
+                         FontSize="11" Foreground="#71717a" TextWrapping="Wrap" />
+
+              <CheckBox Content="Show transcribe button" IsChecked="{Binding TranscriptionButtonEnabled}"
+                        Margin="0,8,0,0" />
+              <TextBlock Text="A button in the top-right corner that transcribes the audio of the file. Needs Jiten+."
                          FontSize="11" Foreground="#71717a" TextWrapping="Wrap" />
             </StackPanel>
 
